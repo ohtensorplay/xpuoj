@@ -27,7 +27,7 @@ import {
 import { runLocalMcp } from "./mcp.js";
 import { checkForUpdate } from "./update.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 
 const cliOptions = {
   help: { type: "boolean", short: "h" },

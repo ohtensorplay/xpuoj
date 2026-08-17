@@ -12,7 +12,7 @@ function call(bridge, id, name, arguments_ = {}) {
   });
 }
 
-test("exposes compact, prefix-free MCP tools", async () => {
+test("exposes prefix-free MCP tools and complete submission diagnostics", async () => {
   const messages = [];
   const bridge = new DirectMcpBridge({
     send: (message) => messages.push(message),
@@ -50,7 +50,19 @@ test("exposes compact, prefix-free MCP tools", async () => {
         getSubmissionDetail: async () => ({
           meta: { id: 1, status: "Accepted", score: 100, displayScore: 88 },
           content: { code: "int main() {}", language: "cpp" },
-          progress: { progressType: "Finished", compile: { success: true }, testcaseResult: {} }
+          progress: {
+            progressType: "Finished",
+            compile: { success: true },
+            testcaseResult: {
+              testcase_hash: {
+                status: "Accepted",
+                time: 3615,
+                memory: 1234,
+                checkerMessage: "=== SPJ Report - SwiGLU MoE ===\n  Testcase  #1\n    Config: experts=16, hidden=2048\n  Pass:               OK\n",
+                userError: "{\"pass\":true}"
+              }
+            }
+          }
         }),
         listSubmissions: async () => ({
           username: "me",
@@ -108,6 +120,12 @@ test("exposes compact, prefix-free MCP tools", async () => {
   assert.match(messages[3].result.content[0].text, /提示：需完整题面/);
   assert.match(messages[4].result.content[0].text, /me 的提交记录/);
   assert.match(messages[5].result.content[0].text, /状态：Accepted/);
+  assert.match(messages[5].result.content[0].text, /测试点 #1/);
+  assert.match(messages[5].result.content[0].text, /检查器信息/);
+  assert.match(messages[5].result.content[0].text, /SPJ Report - SwiGLU MoE/);
+  assert.match(messages[5].result.content[0].text, /Config: experts=16, hidden=2048/);
+  assert.match(messages[5].result.content[0].text, /具体报错/);
+  assert.match(messages[5].result.content[0].text, /"pass":true/);
   assert.match(messages[6].result.content[0].text, /codeSha256/);
 });
 

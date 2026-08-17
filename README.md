@@ -16,6 +16,11 @@ Sign in to XPUOJ in Firefox, Chrome, Chromium, Edge, Brave, or Safari, then call
 credentials. Queries do not need a browser tab open. Submissions remain explicit external writes
 and require the exact source SHA-256 plus confirmation.
 
+`get_submission` returns every test point currently exposed by XPUOJ, including status, time,
+memory, the parsed test point number and `Config:` when present, the full checker report, and
+concrete user/runtime errors. CLI `status` and `wait` emit the same diagnostics as multiline
+blocks instead of flattening or silently truncating them.
+
 ## npm package
 
 ```bash

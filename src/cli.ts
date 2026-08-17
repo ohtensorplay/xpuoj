@@ -7,6 +7,7 @@ import { resolveToken } from "./browser-auth.js";
 import {
   describeTarget,
   discoverApiBase,
+  formatDiagnosticValue,
   getContestRanking,
   isRecord,
   resolveContestId,
@@ -197,6 +198,16 @@ function printProblemSummary(summary: JsonObject): void {
   console.log(`SAMPLES=${String(summary.sampleCount ?? 0)}`);
 }
 
+function printDiagnostic(label: string, rawValue: unknown): void {
+  const value = formatDiagnosticValue(rawValue);
+  if (value === null) {
+    return;
+  }
+  console.log(`${label}_BEGIN`);
+  console.log(value);
+  console.log(`${label}_END`);
+}
+
 function printSubmission(summary: SubmissionSummary, diagnostics = true): void {
   console.log(
     `SUBMISSION=${String(summary.submissionId ?? "")} STATUS=${String(summary.status ?? "")} ` +
@@ -208,24 +219,25 @@ function printSubmission(summary: SubmissionSummary, diagnostics = true): void {
     console.log(`COMPILE_SUCCESS=${String(summary.compile.success)}`);
   }
   if (diagnostics && summary.compile.message) {
-    console.log(
-      `COMPILE_MESSAGE=${String(summary.compile.message).slice(0, 2_000).replaceAll("\n", " | ")}`
-    );
+    printDiagnostic("COMPILE_MESSAGE", summary.compile.message);
+  }
+  if (diagnostics) {
+    printDiagnostic("JUDGE_ERROR", summary.error);
   }
   for (const testcase of summary.testcases) {
+    const testcaseNumber =
+      testcase.testcaseNumber === null ? "" : ` NUMBER=${testcase.testcaseNumber}`;
     console.log(
-      `TESTCASE=${testcase.hash.slice(0, 12)} STATUS=${String(testcase.status ?? "")} ` +
+      `TESTCASE=${testcase.hash}${testcaseNumber} STATUS=${String(testcase.status ?? "")} ` +
         `TIME=${String(testcase.time ?? "")} MEMORY=${String(testcase.memory ?? "")}`
     );
-    if (diagnostics && testcase.checkerMessage) {
-      console.log(
-        `CHECKER=${String(testcase.checkerMessage).slice(0, 2_000).replaceAll("\n", " | ")}`
-      );
+    if (diagnostics && testcase.config) {
+      console.log(`TESTCASE_CONFIG=${testcase.config}`);
     }
-    if (diagnostics && testcase.userError) {
-      console.log(
-        `USER_ERROR=${String(testcase.userError).slice(0, 4_000).replaceAll("\n", " | ")}`
-      );
+    if (diagnostics) {
+      printDiagnostic("CHECKER", testcase.checkerMessage);
+      printDiagnostic("USER_ERROR", testcase.userError);
+      printDiagnostic("ERROR", testcase.error);
     }
   }
 }

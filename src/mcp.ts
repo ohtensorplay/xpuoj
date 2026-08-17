@@ -10,6 +10,7 @@ import {
 } from "./history.js";
 import {
   discoverApiBase,
+  formatDiagnosticValue,
   isRecord,
   resolveContestId,
   resolveProblemTarget,
@@ -259,7 +260,7 @@ const DIRECT_TOOLS: readonly McpTool[] = [
   },
   {
     name: "get_submission",
-    description: "Read a compact official verdict, score, and failure diagnostics for one visible submission.",
+    description: "Read the official verdict plus every returned test point, checker report, and concrete error for one visible submission.",
     inputSchema: {
       type: "object",
       properties: {
@@ -563,6 +564,15 @@ function formatRanking(ranking: ReturnType<typeof summarizeContestRanking>): str
   return lines.join("\n");
 }
 
+function appendDiagnostic(lines: string[], label: string, rawValue: unknown): boolean {
+  const value = formatDiagnosticValue(rawValue);
+  if (value === null || value === "") {
+    return false;
+  }
+  lines.push(`${label}：`, "```text", value, "```");
+  return true;
+}
+
 function formatSubmission(detail: JsonObject): string {
   const summary = summarizeSubmission(detail);
   const lines = [
@@ -571,16 +581,33 @@ function formatSubmission(detail: JsonObject): string {
     `耗时：${value(summary.timeUsed)} · 内存：${value(summary.memoryUsed)} · 阶段：${value(summary.progressType)}`,
     `编译：${summary.compile.success === true ? "通过" : summary.compile.success === false ? "失败" : "未知"}`
   ];
-  if (summary.compile.message) {
-    lines.push(`编译信息：${value(summary.compile.message)}`);
+  appendDiagnostic(lines, "编译信息", summary.compile.message);
+  appendDiagnostic(lines, "判题错误", summary.error);
+  if (!summary.testcases.length) {
+    lines.push("测试点：接口未返回测试点明细，不能据此判断所有测试点结果。");
+    return lines.join("\n");
   }
-  const failed = summary.testcases.filter((testcase) => testcase.status !== "Accepted");
-  if (failed.length) {
-    lines.push(`失败测试点：${failed.length}/${summary.testcases.length}`);
-    lines.push(...failed.slice(0, 3).map((testcase, index) => `- #${index + 1}：${value(testcase.status)}${testcase.userError ? ` · ${value(testcase.userError)}` : testcase.checkerMessage ? ` · ${value(testcase.checkerMessage)}` : ""}`));
-    if (failed.length > 3) lines.push(`- 其余 ${failed.length - 3} 个失败测试点已省略。`);
-  } else if (summary.testcases.length) {
-    lines.push(`测试点：${summary.testcases.length}/${summary.testcases.length} 通过`);
+
+  const passed = summary.testcases.filter((testcase) => testcase.status === "Accepted").length;
+  lines.push(`测试点：${passed}/${summary.testcases.length} 通过；以下为接口返回的全部测试点详情。`);
+  for (const [index, testcase] of summary.testcases.entries()) {
+    const title = testcase.testcaseNumber === null
+      ? `测试点 ${index + 1}`
+      : `测试点 #${testcase.testcaseNumber}`;
+    lines.push(
+      "",
+      `## ${title}（${testcase.hash}）`,
+      `状态：${value(testcase.status)} · 时间：${value(testcase.time)} · 内存：${value(testcase.memory)}`
+    );
+    if (testcase.config) {
+      lines.push(`配置：${testcase.config}`);
+    }
+    const hasChecker = appendDiagnostic(lines, "检查器信息", testcase.checkerMessage);
+    const hasUserError = appendDiagnostic(lines, "具体报错", testcase.userError);
+    const hasError = appendDiagnostic(lines, "附加错误", testcase.error);
+    if (!hasChecker && !hasUserError && !hasError) {
+      lines.push("诊断：接口未返回检查器信息或具体错误。");
+    }
   }
   return lines.join("\n");
 }

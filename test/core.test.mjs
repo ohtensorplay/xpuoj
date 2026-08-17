@@ -111,6 +111,72 @@ test("normalizes submission diagnostics", () => {
   assert.equal(summary.testcases[0]?.checkerMessage, "OK");
 });
 
+test("keeps the complete checker report, test point identity, and concrete errors", () => {
+  const checkerReport = `=== SPJ Report - SwiGLU MoE ===
+----------------------------------------------------------------
+  Testcase  #1
+    Config:  experts=16, hidden=2048, intermediate=8192, total_tokens=2272
+
+  Baseline:           11.251000    ms
+  User kernel:        3.615000     ms
+  Speedup vs base:    3.112       x
+
+  Score ratio:        0.756828      (75.68%)
+  Display score:      75            / 100
+  Pass:               OK
+----------------------------------------------------------------
+`;
+  const summary = summarizeSubmission({
+    meta: { id: 87038, status: "Accepted", score: 100, displayScore: 75 },
+    progress: {
+      progressType: "Finished",
+      compile: { success: true, message: "" },
+      testcaseResult: {
+        abc123: {
+          status: "Accepted",
+          time: 3615,
+          memory: 1234,
+          checkerMessage: checkerReport,
+          userError: "{\"pass\":true}",
+          error: "runtime diagnostics"
+        }
+      }
+    }
+  });
+
+  assert.equal(summary.testcases.length, 1);
+  assert.equal(summary.testcases[0]?.testcaseNumber, 1);
+  assert.equal(
+    summary.testcases[0]?.config,
+    "experts=16, hidden=2048, intermediate=8192, total_tokens=2272"
+  );
+  assert.equal(summary.testcases[0]?.checkerMessage, checkerReport);
+  assert.equal(summary.testcases[0]?.userError, "{\"pass\":true}");
+  assert.equal(summary.testcases[0]?.error, "runtime diagnostics");
+});
+
+test("accepts snake-case diagnostics returned by an API proxy", () => {
+  const summary = summarizeSubmission({
+    meta: { id: 1, status: "WrongAnswer" },
+    progress: {
+      error: "judge failed before testcase execution",
+      testcaseResult: {
+        abc: {
+          status: "WrongAnswer",
+          checker_message: "expected 1, got 2",
+          user_error: "stderr",
+          runtime_error: "exit code 1"
+        }
+      }
+    }
+  });
+
+  assert.equal(summary.testcases[0]?.checkerMessage, "expected 1, got 2");
+  assert.equal(summary.testcases[0]?.userError, "stderr");
+  assert.equal(summary.testcases[0]?.error, "exit code 1");
+  assert.equal(summary.error, "judge failed before testcase execution");
+});
+
 test("uses XPUOJ's token query parameter for session bootstrap", async () => {
   let request;
   const client = new XpuojClient({

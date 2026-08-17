@@ -83,11 +83,14 @@ export interface SubmissionContent {
 
 export interface SubmissionTestcaseSummary {
   hash: string;
+  testcaseNumber: number | null;
+  config: string | null;
   status: unknown;
   time: unknown;
   memory: unknown;
   checkerMessage: unknown;
   userError: unknown;
+  error: unknown;
 }
 
 export interface SubmissionSummary {
@@ -98,6 +101,7 @@ export interface SubmissionSummary {
   timeUsed: unknown;
   memoryUsed: unknown;
   progressType: unknown;
+  error: unknown;
   compile: {
     success: unknown;
     message: unknown;
@@ -779,6 +783,71 @@ export function getAllowedSubmissionLanguages(problem: JsonObject): string[] {
   return languages.filter((language): language is string => typeof language === "string");
 }
 
+export function formatDiagnosticValue(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  try {
+    const serialized = JSON.stringify(value, undefined, 2);
+    return serialized ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function firstPresent(record: JsonObject, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = record[key];
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function positiveTestcaseNumber(value: unknown): number | null {
+  const number =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : Number.NaN;
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+function testcaseNumberFrom(result: JsonObject, checkerMessage: unknown): number | null {
+  const explicit = positiveTestcaseNumber(
+    firstPresent(result, [
+      "testcaseNumber",
+      "testCaseNumber",
+      "testcaseNo",
+      "testCaseNo",
+      "caseNumber"
+    ])
+  );
+  if (explicit !== null) {
+    return explicit;
+  }
+  const report = formatDiagnosticValue(checkerMessage);
+  const match = report?.match(/^\s*Testcase\s+#(\d+)/im);
+  return match?.[1] ? positiveTestcaseNumber(match[1]) : null;
+}
+
+function testcaseConfigFrom(result: JsonObject, checkerMessage: unknown): string | null {
+  const explicit = formatDiagnosticValue(
+    firstPresent(result, ["config", "testcaseConfig", "testcase_config"])
+  );
+  if (explicit !== null) {
+    return explicit;
+  }
+  const report = formatDiagnosticValue(checkerMessage);
+  const match = report?.match(/^\s*Config:\s*(.+)$/im);
+  return match?.[1]?.trim() || null;
+}
+
 export function summarizeProblem(problem: JsonObject): JsonObject {
   const meta = isRecord(problem.meta) ? problem.meta : {};
   const localized = isRecord(problem.localizedContentsOfLocale)
@@ -813,16 +882,39 @@ export function summarizeSubmission(detail: JsonObject): SubmissionSummary {
   const meta = isRecord(detail.meta) ? detail.meta : {};
   const progress = isRecord(detail.progress) ? detail.progress : {};
   const compile = isRecord(progress.compile) ? progress.compile : {};
-  const testcaseResult = isRecord(progress.testcaseResult) ? progress.testcaseResult : {};
-  const testcases = Object.entries(testcaseResult).map(([hash, rawResult]) => {
+  const rawTestcaseResult = progress.testcaseResult;
+  const testcaseEntries: Array<[string, unknown]> = Array.isArray(rawTestcaseResult)
+    ? rawTestcaseResult.map((rawResult, index): [string, unknown] => [String(index + 1), rawResult])
+    : isRecord(rawTestcaseResult)
+      ? Object.entries(rawTestcaseResult)
+      : [];
+  const testcases = testcaseEntries.map(([key, rawResult]) => {
     const result = isRecord(rawResult) ? rawResult : {};
+    const checkerMessage = firstPresent(result, [
+      "checkerMessage",
+      "checker_message",
+      "checkerInfo",
+      "checker_info",
+      "checkerOutput",
+      "checker_output"
+    ]);
     return {
-      hash,
+      hash: formatDiagnosticValue(firstPresent(result, ["hash", "testcaseHash", "testcase_hash"])) ?? key,
+      testcaseNumber: testcaseNumberFrom(result, checkerMessage),
+      config: testcaseConfigFrom(result, checkerMessage),
       status: result.status,
       time: result.time,
       memory: result.memory,
-      checkerMessage: result.checkerMessage,
-      userError: result.userError
+      checkerMessage,
+      userError: firstPresent(result, ["userError", "user_error"]),
+      error: firstPresent(result, [
+        "error",
+        "message",
+        "runtimeError",
+        "runtime_error",
+        "stderr",
+        "stdErr"
+      ])
     };
   });
   return {
@@ -833,6 +925,9 @@ export function summarizeSubmission(detail: JsonObject): SubmissionSummary {
     timeUsed: meta.timeUsed,
     memoryUsed: meta.memoryUsed,
     progressType: progress.progressType,
+    error:
+      firstPresent(detail, ["error", "errorMessage", "error_message"]) ??
+      firstPresent(progress, ["error", "errorMessage", "error_message", "message"]),
     compile: {
       success: compile.success,
       message: compile.message
